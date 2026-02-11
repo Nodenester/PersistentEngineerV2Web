@@ -1,0 +1,71 @@
+version: '3.8'
+
+services:
+  pe-v2-web:
+    build: .
+    container_name: pe-v2-web
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+      - "${WS_PORT:-3001}:3001"
+    environment:
+      - DATABASE_URL=postgresql://pe_v2_user:pe_v2_pass@pe-v2-postgres:5432/pe_v2_db
+      - REDIS_URL=redis://pe-v2-redis:6379
+      - DOCKER_SOCKET_PATH=/var/run/docker.sock
+      - WEB_PORT=3000
+      - WS_PORT=3001
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      pe-v2-postgres:
+        condition: service_healthy
+      pe-v2-redis:
+        condition: service_healthy
+    networks:
+      - pe-v2-network
+    restart: unless-stopped
+
+  pe-v2-postgres:
+    image: postgres:16-alpine
+    container_name: pe-v2-postgres
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    environment:
+      - POSTGRES_USER=pe_v2_user
+      - POSTGRES_PASSWORD=pe_v2_pass
+      - POSTGRES_DB=pe_v2_db
+    volumes:
+      - pe-v2-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pe_v2_user -d pe_v2_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pe-v2-network
+    restart: unless-stopped
+
+  pe-v2-redis:
+    image: redis:7-alpine
+    container_name: pe-v2-redis
+    ports:
+      - "${REDIS_PORT:-6381}:6379"
+    volumes:
+      - pe-v2-redis-data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pe-v2-network
+    restart: unless-stopped
+
+networks:
+  pe-v2-network:
+    name: pe-v2-network
+    driver: bridge
+
+volumes:
+  pe-v2-postgres-data:
+  pe-v2-redis-data:

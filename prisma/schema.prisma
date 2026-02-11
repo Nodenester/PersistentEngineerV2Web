@@ -1,0 +1,136 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AgentMode {
+  CONTAINER
+  LOCAL
+  REMOTE
+}
+
+enum AgentState {
+  IDLE
+  WORKING
+  ERROR
+  OFFLINE
+  STARTING
+  STOPPING
+}
+
+model Agent {
+  id           String       @id @default(cuid())
+  name         String
+  mode         AgentMode    @default(CONTAINER)
+  state        AgentState   @default(OFFLINE)
+  config       Json         @default("{}")
+  containerId  String?
+  vncUrl       String?
+  vncPort      Int?
+  healthPort   Int?
+  systemPrompt String?      @db.Text
+  serverId     String?
+  apiKey       String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  messages      ChatMessage[]
+  workspaces    Workspace[]
+  mcpConfigs    McpConfig[]
+  sessions      Session[]
+  teamSnapshots AgentTeamSnapshot[]
+  server        RemoteServer? @relation(fields: [serverId], references: [id])
+
+  @@index([state])
+  @@index([mode])
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  agentId   String
+  role      String   // "user", "assistant", "system", "error"
+  content   String   @db.Text
+  metadata  Json     @default("{}")
+  timestamp DateTime @default(now())
+
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([agentId, timestamp])
+  @@index([agentId])
+}
+
+model Workspace {
+  id       String  @id @default(cuid())
+  agentId  String
+  name     String
+  repoUrl  String?
+  branch   String  @default("main")
+  claudeMd String? @db.Text
+  envVars  Json    @default("{}")
+  isActive Boolean @default(false)
+  createdAt DateTime @default(now())
+
+  agent    Agent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([agentId])
+}
+
+model McpConfig {
+  id         String  @id @default(cuid())
+  agentId    String
+  serverName String
+  configJson Json    @default("{}")
+  enabled    Boolean @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  agent      Agent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([agentId, serverName])
+  @@index([agentId])
+}
+
+model RemoteServer {
+  id       String  @id @default(cuid())
+  name     String
+  host     String
+  port     Int     @default(22)
+  username String
+  sshKey   String  @db.Text // encrypted
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  agents   Agent[]
+}
+
+model Session {
+  id              String   @id @default(cuid())
+  agentId         String
+  claudeSessionId String?
+  createdAt       DateTime @default(now())
+  endedAt         DateTime?
+
+  agent           Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([agentId])
+}
+
+model AgentTeamSnapshot {
+  id        String   @id @default(cuid())
+  agentId   String
+  teamName  String
+  members   Json     @default("[]")
+  tasks     Json     @default("[]")
+  status    String   @default("active") // active, completed, cleaned_up
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([agentId])
+  @@unique([agentId, teamName])
+}

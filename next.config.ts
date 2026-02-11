@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  output: "standalone",
+  serverExternalPackages: ["dockerode", "ssh2", "ioredis", "ws"],
 };
 
 export default nextConfig;
