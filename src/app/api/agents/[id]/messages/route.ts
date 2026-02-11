@@ -9,13 +9,14 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const { searchParams } = request.nextUrl
     const cursor = searchParams.get('cursor') || undefined
     const limit = parseInt(searchParams.get('limit') || '50', 10)
+    const sessionId = searchParams.get('sessionId') || undefined
 
     const agent = await getAgent(id)
     if (!agent) {
       return NextResponse.json({ error: 'Agent not found' }, { status: 404 })
     }
 
-    const result = await getMessages(id, cursor, Math.min(limit, 100))
+    const result = await getMessages(id, cursor, Math.min(limit, 100), sessionId)
     return NextResponse.json(result)
   } catch (err) {
     console.error('[API] GET /agents/[id]/messages error:', err)
@@ -30,7 +31,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const { id } = await params
     const body = await request.json()
-    const { role, content, metadata } = body
+    const { role, content, metadata, sessionId } = body
 
     if (!role || !content) {
       return NextResponse.json(
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: 'Agent not found' }, { status: 404 })
     }
 
-    const message = await saveMessage(id, role, content, metadata)
+    const message = await saveMessage(id, role, content, metadata, sessionId)
     return NextResponse.json(message, { status: 201 })
   } catch (err) {
     console.error('[API] POST /agents/[id]/messages error:', err)

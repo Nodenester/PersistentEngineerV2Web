@@ -8,6 +8,8 @@ import { useAgents } from "@/store/agents";
 import { useAgentEvents } from "@/hooks/use-agent-events";
 import { AgentCard } from "@/components/agents/agent-card";
 import { CreateAgentDialog } from "@/components/agents/create-agent-dialog";
+import { StatsCards } from "@/components/dashboard/stats-cards";
+import { ActivityTimeline } from "@/components/dashboard/activity-timeline";
 
 export default function DashboardPage() {
   const { agents, isLoading, error, fetchAgents } = useAgents();
@@ -38,48 +40,69 @@ export default function DashboardPage() {
         </Button>
       </div>
 
+      {/* Stats Cards */}
+      <div className="mb-6">
+        <StatsCards />
+      </div>
+
       {error && (
         <div className="mb-4 rounded-md border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-400">
           {error}
         </div>
       )}
 
-      {isLoading ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900 p-6">
-              <Skeleton className="h-5 w-32 bg-zinc-800" />
-              <Skeleton className="h-4 w-20 bg-zinc-800" />
-              <Skeleton className="h-8 w-full bg-zinc-800" />
-              <div className="flex gap-2">
-                <Skeleton className="h-8 w-16 bg-zinc-800" />
-                <Skeleton className="h-8 w-16 bg-zinc-800" />
-              </div>
+      {/* Main content: Agent grid + Activity timeline */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_320px]">
+        {/* Agent Grid */}
+        <div>
+          {isLoading ? (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900 p-6">
+                  <Skeleton className="h-5 w-32 bg-zinc-800" />
+                  <Skeleton className="h-4 w-20 bg-zinc-800" />
+                  <Skeleton className="h-8 w-full bg-zinc-800" />
+                  <div className="flex gap-2">
+                    <Skeleton className="h-8 w-16 bg-zinc-800" />
+                    <Skeleton className="h-8 w-16 bg-zinc-800" />
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
+          ) : agents.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-800 py-20">
+              <Bot className="mb-4 size-12 text-zinc-700" />
+              <h3 className="text-lg font-medium text-zinc-400">No agents yet</h3>
+              <p className="mt-1 text-sm text-zinc-600">
+                Create your first agent to get started.
+              </p>
+              <Button
+                onClick={() => setDialogOpen(true)}
+                className="mt-4 bg-blue-600 hover:bg-blue-700"
+              >
+                <Plus className="size-4" />
+                Create Agent
+              </Button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {agents.map((agent) => (
+                <AgentCard key={agent.id} agent={agent} />
+              ))}
+            </div>
+          )}
         </div>
-      ) : agents.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-800 py-20">
-          <Bot className="mb-4 size-12 text-zinc-700" />
-          <h3 className="text-lg font-medium text-zinc-400">No agents yet</h3>
-          <p className="mt-1 text-sm text-zinc-600">
-            Create your first agent to get started.
-          </p>
-          <Button
-            onClick={() => setDialogOpen(true)}
-            className="mt-4 bg-blue-600 hover:bg-blue-700"
-          >
-            <Plus className="size-4" />
-            Create Agent
-          </Button>
+
+        {/* Activity Timeline */}
+        <div className="hidden lg:block">
+          <ActivityTimeline />
         </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {agents.map((agent) => (
-            <AgentCard key={agent.id} agent={agent} />
-          ))}
-        </div>
-      )}
+      </div>
+
+      {/* Activity timeline for smaller screens */}
+      <div className="mt-6 lg:hidden">
+        <ActivityTimeline />
+      </div>
 
       <CreateAgentDialog open={dialogOpen} onOpenChange={setDialogOpen} />
     </div>

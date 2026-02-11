@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -21,9 +21,17 @@ import { TerminalView } from "@/components/agents/terminal-view";
 import { VncView } from "@/components/agents/vnc-view";
 import { AgentSettings } from "@/components/agents/agent-settings";
 import { AgentTeamsView } from "@/components/agents/agent-teams-view";
+import { AgentInbox } from "@/components/agents/agent-inbox";
 import { ResourceMonitor } from "@/components/agents/resource-monitor";
+import { SessionTabs } from "@/components/agents/session-tabs";
 import { type Agent } from "@/store/agents";
 import { cn } from "@/lib/utils";
+
+interface Session {
+  id: string;
+  name: string;
+  state: "IDLE" | "WORKING" | "ERROR" | "STOPPED";
+}
 
 type ViewMode = "tabs" | "split" | "fullscreen";
 
@@ -46,8 +54,39 @@ export default function AgentDetailPage() {
   const [agent, setAgent] = useState<Agent | null>(null);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<ViewMode>("tabs");
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   const { isConnected, cliLines, agentState } = useAgentEvents(agentId);
+
+  // Fetch unread count for inbox badge
+  const fetchUnreadCount = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/agents/${agentId}/inbox/unread-count`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setUnreadCount(data.count);
+    } catch {
+      // ignore
+    }
+  }, [agentId]);
+
+  const fetchSessions = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/agents/${agentId}/sessions`);
+      if (!res.ok) return;
+      const data: Session[] = await res.json();
+      setSessions(data);
+      // If no active session is set, pick the first non-stopped one
+      if (!activeSessionId || !data.find((s) => s.id === activeSessionId)) {
+        const active = data.find((s) => s.state !== "STOPPED");
+        if (active) setActiveSessionId(active.id);
+      }
+    } catch {
+      // ignore
+    }
+  }, [agentId, activeSessionId]);
 
   useEffect(() => {
     fetch(`/api/agents/${agentId}`)
@@ -61,12 +100,22 @@ export default function AgentDetailPage() {
   }, [agentId, router]);
 
   useEffect(() => {
+    fetchSessions();
+  }, [fetchSessions]);
+
+  useEffect(() => {
     if (agent && agentState && agentState !== "unknown") {
       setAgent((prev) =>
         prev ? { ...prev, state: agentState as Agent["state"] } : prev
       );
     }
   }, [agentState, agent]);
+
+  useEffect(() => {
+    fetchUnreadCount();
+    const interval = setInterval(fetchUnreadCount, 10000);
+    return () => clearInterval(interval);
+  }, [fetchUnreadCount]);
 
   const handleScreenshot = async () => {
     try {
@@ -84,6 +133,51 @@ export default function AgentDetailPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type: "stop" }),
+      });
+    } catch { /* ignore */ }
+  };
+
+  const handleCreateSession = async (name: string) => {
+    try {
+      const res = await fetch(`/api/agents/${agentId}/sessions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      if (res.ok) {
+        const session = await res.json();
+        setSessions((prev) => [...prev, session]);
+        setActiveSessionId(session.id);
+        // Activate it on daemon side
+        await fetch(`/api/agents/${agentId}/sessions/${session.id}/activate`, {
+          method: "POST",
+        });
+      }
+    } catch { /* ignore */ }
+  };
+
+  const handleCloseSession = async (sessionId: string) => {
+    try {
+      const res = await fetch(`/api/agents/${agentId}/sessions/${sessionId}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setSessions((prev) =>
+          prev.map((s) => (s.id === sessionId ? { ...s, state: "STOPPED" as const } : s))
+        );
+        if (activeSessionId === sessionId) {
+          const remaining = sessions.filter((s) => s.id !== sessionId && s.state !== "STOPPED");
+          setActiveSessionId(remaining[0]?.id ?? null);
+        }
+      }
+    } catch { /* ignore */ }
+  };
+
+  const handleSessionChange = async (sessionId: string) => {
+    setActiveSessionId(sessionId);
+    try {
+      await fetch(`/api/agents/${agentId}/sessions/${sessionId}/activate`, {
+        method: "POST",
       });
     } catch { /* ignore */ }
   };
@@ -196,15 +290,26 @@ export default function AgentDetailPage() {
               <TabsList className="bg-zinc-900 border-b border-zinc-800 rounded-none w-full justify-start px-2 shrink-0">
                 <TabsTrigger value="chat" className="text-xs">Chat</TabsTrigger>
                 <TabsTrigger value="terminal" className="text-xs">Terminal</TabsTrigger>
+                <TabsTrigger value="inbox" className="text-xs relative">
+                  Inbox
+                  {unreadCount > 0 && (
+                    <span className="ml-1 inline-flex size-4 items-center justify-center rounded-full bg-blue-600 text-[9px] text-white">
+                      {unreadCount}
+                    </span>
+                  )}
+                </TabsTrigger>
                 <TabsTrigger value="teams" className="text-xs">Teams</TabsTrigger>
                 <TabsTrigger value="settings" className="text-xs">Settings</TabsTrigger>
               </TabsList>
 
               <TabsContent value="chat" className="flex-1 min-h-0 m-0">
-                <ChatView agentId={agentId} />
+                <ChatView agentId={agentId} agentState={agent.state} sessionId={activeSessionId} />
               </TabsContent>
               <TabsContent value="terminal" className="flex-1 min-h-0 m-0">
                 <TerminalView cliLines={cliLines} />
+              </TabsContent>
+              <TabsContent value="inbox" className="flex-1 min-h-0 m-0">
+                <AgentInbox agentId={agentId} />
               </TabsContent>
               <TabsContent value="teams" className="flex-1 min-h-0 m-0 overflow-y-auto p-3">
                 <AgentTeamsView agentId={agentId} />
@@ -296,24 +401,45 @@ export default function AgentDetailPage() {
         </div>
       </div>
 
+      {/* Session tabs */}
+      <SessionTabs
+        agentId={agentId}
+        sessions={sessions}
+        activeSessionId={activeSessionId}
+        onSessionChange={handleSessionChange}
+        onCreateSession={handleCreateSession}
+        onCloseSession={handleCloseSession}
+      />
+
       {/* Tabs */}
       <Tabs defaultValue="chat" className="flex min-h-0 flex-1 flex-col">
         <TabsList className="bg-zinc-900 border border-zinc-800 w-fit">
           <TabsTrigger value="chat">Chat</TabsTrigger>
           <TabsTrigger value="terminal">Terminal</TabsTrigger>
           <TabsTrigger value="vnc">VNC</TabsTrigger>
+          <TabsTrigger value="inbox" className="relative">
+            Inbox
+            {unreadCount > 0 && (
+              <span className="ml-1 inline-flex size-4 items-center justify-center rounded-full bg-blue-600 text-[9px] text-white">
+                {unreadCount}
+              </span>
+            )}
+          </TabsTrigger>
           <TabsTrigger value="teams">Teams</TabsTrigger>
           <TabsTrigger value="settings">Settings</TabsTrigger>
         </TabsList>
 
         <TabsContent value="chat" className="min-h-0 flex-1">
-          <ChatView agentId={agentId} />
+          <ChatView agentId={agentId} agentState={agent.state} sessionId={activeSessionId} />
         </TabsContent>
         <TabsContent value="terminal" className="min-h-0 flex-1">
           <TerminalView cliLines={cliLines} />
         </TabsContent>
         <TabsContent value="vnc" className="min-h-0 flex-1">
           <VncView agent={agent} />
+        </TabsContent>
+        <TabsContent value="inbox" className="min-h-0 flex-1">
+          <AgentInbox agentId={agentId} />
         </TabsContent>
         <TabsContent value="teams" className="min-h-0 flex-1 overflow-y-auto">
           <AgentTeamsView agentId={agentId} />

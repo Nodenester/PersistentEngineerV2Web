@@ -1,4 +1,5 @@
 import Docker from 'dockerode'
+import path from 'path'
 
 const DEFAULT_NETWORK = 'pe-v2-network'
 
@@ -16,11 +17,12 @@ const docker = new Docker({ socketPath: getDockerSocket() })
 export interface AgentContainerConfig {
   name: string
   image: string
-  apiKey: string
+  apiKey?: string
   redisUrl: string
   agentId: string
   runtime?: string
   networkMode?: string
+  authMode?: 'subscription' | 'apikey'
 }
 
 export interface ContainerInfo {
@@ -83,14 +85,33 @@ export async function createAgentContainer(
 ): Promise<string> {
   await ensureNetwork(config.networkMode || DEFAULT_NETWORK)
 
+  const binds = [
+    process.platform === 'win32'
+      ? '//./pipe/docker_engine://./pipe/docker_engine'
+      : '/var/run/docker.sock:/var/run/docker.sock',
+  ]
+
+  // Mount Claude credentials when using subscription auth
+  if (config.authMode === 'subscription' || !config.apiKey) {
+    const homeDir = process.env.USERPROFILE || process.env.HOME || ''
+    if (homeDir) {
+      const claudeDir = path.join(homeDir, '.claude').replace(/\\/g, '/')
+      binds.push(`${claudeDir}:/claude-credentials:ro`)
+    }
+  }
+
+  const env = [
+    `AGENT_ID=${config.agentId}`,
+    `REDIS_URL=${config.redisUrl}`,
+  ]
+  if (config.authMode === 'apikey' && config.apiKey) {
+    env.push(`API_KEY=${config.apiKey}`)
+  }
+
   const containerConfig: Docker.ContainerCreateOptions = {
     name: config.name,
     Image: config.image,
-    Env: [
-      `AGENT_ID=${config.agentId}`,
-      `REDIS_URL=${config.redisUrl}`,
-      `API_KEY=${config.apiKey}`,
-    ],
+    Env: env,
     ExposedPorts: {
       '5900/tcp': {},
       '6080/tcp': {},
@@ -102,11 +123,7 @@ export async function createAgentContainer(
         '6080/tcp': [{ HostPort: '0' }],
         '8080/tcp': [{ HostPort: '0' }],
       },
-      Binds: [
-        process.platform === 'win32'
-          ? '//./pipe/docker_engine://./pipe/docker_engine'
-          : '/var/run/docker.sock:/var/run/docker.sock',
-      ],
+      Binds: binds,
       NetworkMode: config.networkMode || DEFAULT_NETWORK,
       ...(config.runtime ? { Runtime: config.runtime } : {}),
     },

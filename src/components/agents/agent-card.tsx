@@ -8,6 +8,7 @@ import {
   Trash2,
   MoreVertical,
   Terminal,
+  AlertTriangle,
 } from "lucide-react";
 import {
   Card,
@@ -48,9 +49,10 @@ const MODE_STYLES: Record<Agent["mode"], { bg: string; text: string }> = {
 
 interface AgentCardProps {
   agent: Agent;
+  credentialWarning?: boolean;
 }
 
-export function AgentCard({ agent }: AgentCardProps) {
+export function AgentCard({ agent, credentialWarning }: AgentCardProps) {
   const { toggleSelect, selectedAgentIds, removeAgent } = useAgents();
   const isSelected = selectedAgentIds.has(agent.id);
   const hasSelection = selectedAgentIds.size > 0;
@@ -78,7 +80,8 @@ export function AgentCard({ agent }: AgentCardProps) {
     <Card
       className={cn(
         "group relative border-zinc-800 bg-zinc-900 transition-all hover:border-zinc-700",
-        isSelected && "border-blue-500/50 ring-1 ring-blue-500/20"
+        isSelected && "border-blue-500/50 ring-1 ring-blue-500/20",
+        credentialWarning && "border-yellow-500/40"
       )}
     >
       {/* Selection checkbox — only visible on hover or when something is selected */}
@@ -131,6 +134,20 @@ export function AgentCard({ agent }: AgentCardProps) {
                   variant="outline"
                 >
                   {agent.activeTeams} team{agent.activeTeams !== 1 ? "s" : ""}
+                </Badge>
+              )}
+              {credentialWarning && (
+                <Badge
+                  className={cn(
+                    "text-[10px] px-1.5 py-0 gap-1",
+                    "bg-yellow-500/20",
+                    "text-yellow-400",
+                    "border-yellow-500/30"
+                  )}
+                  variant="outline"
+                >
+                  <AlertTriangle className="size-2.5" />
+                  Auth
                 </Badge>
               )}
             </div>

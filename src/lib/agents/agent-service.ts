@@ -16,6 +16,7 @@ export interface CreateAgentInput {
   name: string
   mode: AgentMode
   apiKey?: string
+  authMode?: 'subscription' | 'apikey'
   systemPrompt?: string
   serverId?: string
 }
@@ -31,6 +32,8 @@ const REDIS_URL_CONTAINER = process.env.REDIS_URL_CONTAINER || 'redis://pe-v2-re
 const DEFAULT_IMAGE = process.env.DEFAULT_AGENT_IMAGE || 'pe-v2-agent:latest'
 
 export async function createAgent(data: CreateAgentInput): Promise<Agent> {
+  const authMode = data.authMode || (data.apiKey ? 'apikey' : 'subscription')
+
   const agent = await prisma.agent.create({
     data: {
       name: data.name,
@@ -38,16 +41,19 @@ export async function createAgent(data: CreateAgentInput): Promise<Agent> {
       apiKey: data.apiKey,
       systemPrompt: data.systemPrompt,
       serverId: data.serverId,
+      config: { authMode } as Prisma.InputJsonValue,
       state: 'OFFLINE',
     },
   })
 
-  if (data.mode === 'CONTAINER' && data.apiKey) {
+  const canCreateContainer = data.mode === 'CONTAINER' && (authMode === 'subscription' || data.apiKey)
+  if (canCreateContainer) {
     try {
       const containerId = await createAgentContainer({
         name: `pe-agent-${agent.id}`,
         image: DEFAULT_IMAGE,
         apiKey: data.apiKey,
+        authMode,
         redisUrl: REDIS_URL_CONTAINER,
         agentId: agent.id,
       })
@@ -202,7 +208,8 @@ export async function stopTask(id: string): Promise<void> {
 export async function getMessages(
   id: string,
   cursor?: string,
-  limit: number = 50
+  limit: number = 50,
+  sessionId?: string
 ): Promise<{
   messages: Awaited<ReturnType<typeof prisma.chatMessage.findMany>>
   nextCursor: string | null
@@ -210,6 +217,9 @@ export async function getMessages(
   const where: Prisma.ChatMessageWhereInput = { agentId: id }
   if (cursor) {
     where.timestamp = { lt: new Date(cursor) }
+  }
+  if (sessionId) {
+    where.sessionId = sessionId
   }
 
   const messages = await prisma.chatMessage.findMany({
@@ -231,7 +241,8 @@ export async function saveMessage(
   agentId: string,
   role: string,
   content: string,
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>,
+  sessionId?: string
 ): Promise<Awaited<ReturnType<typeof prisma.chatMessage.create>>> {
   return prisma.chatMessage.create({
     data: {
@@ -239,6 +250,7 @@ export async function saveMessage(
       role,
       content,
       metadata: (metadata || {}) as Prisma.InputJsonValue,
+      sessionId: sessionId || null,
     },
   })
 }

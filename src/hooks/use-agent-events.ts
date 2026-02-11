@@ -12,6 +12,7 @@ interface UseAgentEventsReturn {
   events: AgentEvent[];
   cliLines: string[];
   agentState: string;
+  credentialWarning: boolean;
   isConnected: boolean;
 }
 
@@ -22,6 +23,7 @@ export function useAgentEvents(agentId: string): UseAgentEventsReturn {
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [cliLines, setCliLines] = useState<string[]>([]);
   const [agentState, setAgentState] = useState<string>('unknown');
+  const [credentialWarning, setCredentialWarning] = useState(false);
 
   const cliLinesRef = useRef(cliLines);
   cliLinesRef.current = cliLines;
@@ -53,6 +55,14 @@ export function useAgentEvents(agentId: string): UseAgentEventsReturn {
           // Track state_change events
           if (data?.type === 'state_change' && data?.state) {
             setAgentState(data.state);
+          }
+
+          // Track credential events
+          if (data?.type === 'credential_expired') {
+            setCredentialWarning(true);
+          }
+          if (data?.type === 'credential_refreshed') {
+            setCredentialWarning(false);
           }
           break;
         }
@@ -87,5 +97,5 @@ export function useAgentEvents(agentId: string): UseAgentEventsReturn {
     onMessage: handleMessage,
   });
 
-  return { events, cliLines, agentState, isConnected };
+  return { events, cliLines, agentState, credentialWarning, isConnected };
 }

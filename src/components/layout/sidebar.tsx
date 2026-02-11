@@ -11,6 +11,10 @@ import {
   ChevronRight,
   Bot,
   Monitor,
+  Activity,
+  Clock,
+  Users,
+  GitBranch,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -26,6 +30,10 @@ import { cn } from "@/lib/utils";
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/mission-control", label: "Mission Control", icon: Monitor },
+  { href: "/schedules", label: "Schedules", icon: Clock },
+  { href: "/webhooks", label: "Webhooks", icon: GitBranch },
+  { href: "/monitoring", label: "Monitoring", icon: Activity },
+  { href: "/teams", label: "Teams", icon: Users },
   { href: "/mcp", label: "MCP Servers", icon: Plug },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

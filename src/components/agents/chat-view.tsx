@@ -1,41 +1,55 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback } from "react";
-import { Send } from "lucide-react";
+import { Send, Camera } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn, formatRelativeTime } from "@/lib/utils";
 
 interface ChatMessage {
   id?: string;
-  role: "user" | "assistant" | "system" | "error";
+  role: "user" | "assistant" | "system" | "error" | "screenshot";
   content: string;
   timestamp: string;
 }
 
 interface ChatViewProps {
   agentId: string;
+  agentState?: string;
+  sessionId?: string | null;
 }
 
-export function ChatView({ agentId }: ChatViewProps) {
+export function ChatView({ agentId, agentState, sessionId }: ChatViewProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [isThinking, setIsThinking] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const shouldAutoScroll = useRef(true);
+
+  // Track thinking state: agent is WORKING and last message is from user
+  useEffect(() => {
+    if (agentState === "WORKING" && messages.length > 0) {
+      const last = messages[messages.length - 1];
+      setIsThinking(last.role === "user");
+    } else {
+      setIsThinking(false);
+    }
+  }, [agentState, messages]);
 
   // Load messages
   const loadMessages = useCallback(
     async (pageNum: number, prepend = false) => {
       try {
         if (prepend) setLoadingMore(true);
+        const params = new URLSearchParams({ page: String(pageNum), limit: "50" });
+        if (sessionId) params.set("sessionId", sessionId);
         const res = await fetch(
-          `/api/agents/${agentId}/messages?page=${pageNum}&limit=50`
+          `/api/agents/${agentId}/messages?${params}`
         );
         if (!res.ok) return;
         const data = await res.json();
@@ -48,10 +62,14 @@ export function ChatView({ agentId }: ChatViewProps) {
         setLoadingMore(false);
       }
     },
-    [agentId]
+    [agentId, sessionId]
   );
 
+  // Reset messages when sessionId changes
   useEffect(() => {
+    setMessages([]);
+    setPage(0);
+    setHasMore(true);
     loadMessages(0);
   }, [loadMessages]);
 
@@ -93,6 +111,18 @@ export function ChatView({ agentId }: ChatViewProps) {
                   timestamp: eventData.timestamp ?? new Date().toISOString(),
                 },
               ]);
+            } else if (eventData?.type === "screenshot") {
+              const imgData = eventData.data?.base64 || eventData.data?.url || eventData.data;
+              if (imgData) {
+                setMessages((prev) => [
+                  ...prev,
+                  {
+                    role: "screenshot",
+                    content: typeof imgData === "string" ? imgData : JSON.stringify(imgData),
+                    timestamp: eventData.timestamp ?? new Date().toISOString(),
+                  },
+                ]);
+              }
             }
           }
         } catch {
@@ -113,17 +143,15 @@ export function ChatView({ agentId }: ChatViewProps) {
     if (shouldAutoScroll.current) {
       bottomRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [messages]);
+  }, [messages, isThinking]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    // Check if user scrolled up
     const isAtBottom =
       el.scrollHeight - el.scrollTop - el.clientHeight < 100;
     shouldAutoScroll.current = isAtBottom;
 
-    // Load more when scrolled to top
     if (el.scrollTop < 50 && hasMore && !loadingMore) {
       setPage((p) => {
         const next = p + 1;
@@ -149,14 +177,12 @@ export function ChatView({ agentId }: ChatViewProps) {
     shouldAutoScroll.current = true;
 
     try {
-      // Save user message
       await fetch(`/api/agents/${agentId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role: "user", content }),
+        body: JSON.stringify({ role: "user", content, sessionId: sessionId || undefined }),
       });
 
-      // Send as task command
       await fetch(`/api/agents/${agentId}/command`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -173,6 +199,18 @@ export function ChatView({ agentId }: ChatViewProps) {
       ]);
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleScreenshot = async () => {
+    try {
+      await fetch(`/api/agents/${agentId}/command`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "screenshot" }),
+      });
+    } catch {
+      // ignore
     }
   };
 
@@ -197,7 +235,7 @@ export function ChatView({ agentId }: ChatViewProps) {
           </div>
         )}
 
-        {messages.length === 0 && (
+        {messages.length === 0 && !isThinking && (
           <div className="flex h-full items-center justify-center text-sm text-zinc-600">
             No messages yet. Send a task to get started.
           </div>
@@ -207,6 +245,9 @@ export function ChatView({ agentId }: ChatViewProps) {
           {messages.map((msg, i) => (
             <MessageBubble key={msg.id ?? i} message={msg} />
           ))}
+
+          {/* Thinking indicator */}
+          {isThinking && <ThinkingIndicator />}
         </div>
         <div ref={bottomRef} />
       </div>
@@ -223,6 +264,15 @@ export function ChatView({ agentId }: ChatViewProps) {
             className="min-h-9 resize-none border-zinc-700 bg-zinc-900 text-zinc-50"
           />
           <Button
+            onClick={handleScreenshot}
+            variant="outline"
+            className="shrink-0 border-zinc-700 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+            size="icon"
+            title="Request Screenshot"
+          >
+            <Camera className="size-4" />
+          </Button>
+          <Button
             onClick={handleSend}
             disabled={!input.trim() || sending}
             className="shrink-0 bg-blue-600 hover:bg-blue-700"
@@ -236,10 +286,49 @@ export function ChatView({ agentId }: ChatViewProps) {
   );
 }
 
+function ThinkingIndicator() {
+  return (
+    <div className="flex justify-start">
+      <div className="flex items-center gap-2 rounded-lg bg-zinc-800 px-3 py-2">
+        <div className="flex gap-1">
+          <span className="size-1.5 animate-bounce rounded-full bg-zinc-400 [animation-delay:0ms]" />
+          <span className="size-1.5 animate-bounce rounded-full bg-zinc-400 [animation-delay:150ms]" />
+          <span className="size-1.5 animate-bounce rounded-full bg-zinc-400 [animation-delay:300ms]" />
+        </div>
+        <span className="text-xs text-zinc-500">Agent is thinking...</span>
+      </div>
+    </div>
+  );
+}
+
 function MessageBubble({ message }: { message: ChatMessage }) {
   const isUser = message.role === "user";
   const isError = message.role === "error";
   const isSystem = message.role === "system";
+  const isScreenshot = message.role === "screenshot";
+
+  if (isScreenshot) {
+    const isBase64 = message.content.startsWith("/") === false
+      && message.content.startsWith("http") === false;
+    const src = isBase64
+      ? `data:image/png;base64,${message.content}`
+      : message.content;
+
+    return (
+      <div className="flex justify-start">
+        <div className="max-w-[80%] rounded-lg bg-zinc-800 p-2">
+          <img
+            src={src}
+            alt="Agent screenshot"
+            className="max-h-80 rounded border border-zinc-700"
+          />
+          <div className="mt-1 text-[10px] text-zinc-600">
+            {formatRelativeTime(message.timestamp)}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

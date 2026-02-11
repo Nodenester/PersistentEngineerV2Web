@@ -39,6 +39,7 @@ export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps
   const [apiKey, setApiKey] = useState("");
   const [systemPrompt, setSystemPrompt] = useState("");
   const [remoteServerId, setRemoteServerId] = useState("");
+  const [authMode, setAuthMode] = useState<"subscription" | "apikey">("subscription");
   const [remoteServers, setRemoteServers] = useState<RemoteServer[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +64,8 @@ export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps
       const body: Record<string, unknown> = {
         name: name.trim(),
         mode,
-        apiKey: apiKey || undefined,
+        authMode: mode === "CONTAINER" ? authMode : undefined,
+        apiKey: authMode === "apikey" ? apiKey || undefined : undefined,
         systemPrompt: systemPrompt || undefined,
       };
       if (mode === "REMOTE" && remoteServerId) {
@@ -95,6 +97,7 @@ export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps
   const resetForm = () => {
     setName("");
     setMode("CONTAINER");
+    setAuthMode("subscription");
     setApiKey("");
     setSystemPrompt("");
     setRemoteServerId("");
@@ -143,18 +146,63 @@ export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps
             </Select>
           </div>
 
-          <div className="space-y-2">
-            <label className="text-sm font-medium text-zinc-300">
-              API Key
-            </label>
-            <Input
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder="sk-ant-..."
-              className="border-zinc-700 bg-zinc-950 text-zinc-50"
-            />
-          </div>
+          {mode === "CONTAINER" && (
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-zinc-300">Authentication</label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAuthMode("subscription")}
+                  className={`flex-1 rounded-md border px-3 py-2 text-xs font-medium transition-colors ${
+                    authMode === "subscription"
+                      ? "border-blue-500 bg-blue-500/20 text-blue-400"
+                      : "border-zinc-700 bg-zinc-950 text-zinc-400 hover:border-zinc-600"
+                  }`}
+                >
+                  Host Subscription
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuthMode("apikey")}
+                  className={`flex-1 rounded-md border px-3 py-2 text-xs font-medium transition-colors ${
+                    authMode === "apikey"
+                      ? "border-blue-500 bg-blue-500/20 text-blue-400"
+                      : "border-zinc-700 bg-zinc-950 text-zinc-400 hover:border-zinc-600"
+                  }`}
+                >
+                  API Key
+                </button>
+              </div>
+              {authMode === "subscription" ? (
+                <p className="text-xs text-zinc-500">
+                  Agent will use your local Claude login (~/.claude)
+                </p>
+              ) : (
+                <Input
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder="sk-ant-..."
+                  className="border-zinc-700 bg-zinc-950 text-zinc-50"
+                />
+              )}
+            </div>
+          )}
+
+          {mode !== "CONTAINER" && (
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-zinc-300">
+                API Key
+              </label>
+              <Input
+                type="password"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder="sk-ant-..."
+                className="border-zinc-700 bg-zinc-950 text-zinc-50"
+              />
+            </div>
+          )}
 
           {mode === "REMOTE" && (
             <div className="space-y-2">

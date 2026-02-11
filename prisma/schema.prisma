@@ -7,6 +7,8 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ─── Enums ──────────────────────────────────────────────────────────────────
+
 enum AgentMode {
   CONTAINER
   LOCAL
@@ -22,101 +24,183 @@ enum AgentState {
   STOPPING
 }
 
+enum AuthMode {
+  SUBSCRIPTION
+  API_KEY
+}
+
+enum SessionState {
+  IDLE
+  WORKING
+  ERROR
+  STOPPED
+}
+
+enum ScheduleType {
+  INTERVAL
+  DAILY
+  WEEKLY
+  MONTHLY
+  CRON
+  ONE_TIME
+}
+
+enum CronActionType {
+  PROMPT_AGENT
+  SEND_MESSAGE
+  START_AGENT
+  STOP_AGENT
+  RESTART_AGENT
+}
+
+enum WebhookActionType {
+  PROMPT_AGENT
+  SEND_MESSAGE
+}
+
+enum TriggerEventType {
+  AGENT_ONLINE
+  AGENT_OFFLINE
+  AGENT_STARTED_WORKING
+  AGENT_FINISHED_WORKING
+  AGENT_ERROR
+  AGENT_STATE_CHANGED
+  TASK_COMPLETED
+  TASK_FAILED
+  MESSAGE_RECEIVED
+  SESSION_STARTED
+  SESSION_ENDED
+  CRON_JOB_COMPLETED
+  CRON_JOB_FAILED
+  WEBHOOK_RECEIVED
+  CREDENTIAL_EXPIRED
+  CONTAINER_HEALTH_FAILED
+}
+
+enum TriggerActionType {
+  PROMPT_AGENT
+  SEND_MESSAGE
+  START_AGENT
+  STOP_AGENT
+  RESTART_AGENT
+  RUN_CRON_JOB
+}
+
+// ─── Existing Models (modified) ─────────────────────────────────────────────
+
 model Agent {
-  id           String       @id @default(cuid())
+  id           String     @id @default(cuid())
   name         String
-  mode         AgentMode    @default(CONTAINER)
-  state        AgentState   @default(OFFLINE)
-  config       Json         @default("{}")
+  mode         AgentMode  @default(CONTAINER)
+  state        AgentState @default(OFFLINE)
+  authMode     AuthMode   @default(API_KEY)
+  config       Json       @default("{}")
   containerId  String?
   vncUrl       String?
   vncPort      Int?
   healthPort   Int?
-  systemPrompt String?      @db.Text
+  systemPrompt String?    @db.Text
   serverId     String?
   apiKey       String?
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  teamId       String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
 
   messages      ChatMessage[]
   workspaces    Workspace[]
   mcpConfigs    McpConfig[]
   sessions      Session[]
   teamSnapshots AgentTeamSnapshot[]
-  server        RemoteServer? @relation(fields: [serverId], references: [id])
+  cronJobs      CronJob[]
+  webhooks      GitHubWebhook[]
+  server        RemoteServer?       @relation(fields: [serverId], references: [id])
+  team          Team?               @relation(fields: [teamId], references: [id])
 
   @@index([state])
   @@index([mode])
+  @@index([teamId])
 }
 
 model ChatMessage {
   id        String   @id @default(cuid())
   agentId   String
-  role      String   // "user", "assistant", "system", "error"
+  sessionId String?
+  role      String // "user", "assistant", "system", "error"
   content   String   @db.Text
   metadata  Json     @default("{}")
   timestamp DateTime @default(now())
 
-  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  agent   Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  session Session? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
 
   @@index([agentId, timestamp])
   @@index([agentId])
+  @@index([sessionId])
 }
 
 model Workspace {
-  id       String  @id @default(cuid())
-  agentId  String
-  name     String
-  repoUrl  String?
-  branch   String  @default("main")
-  claudeMd String? @db.Text
-  envVars  Json    @default("{}")
-  isActive Boolean @default(false)
+  id        String   @id @default(cuid())
+  agentId   String
+  name      String
+  repoUrl   String?
+  branch    String   @default("main")
+  claudeMd  String?  @db.Text
+  envVars   Json     @default("{}")
+  isActive  Boolean  @default(false)
   createdAt DateTime @default(now())
 
-  agent    Agent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  agent    Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  sessions Session[]
 
   @@index([agentId])
 }
 
 model McpConfig {
-  id         String  @id @default(cuid())
+  id         String   @id @default(cuid())
   agentId    String
   serverName String
-  configJson Json    @default("{}")
-  enabled    Boolean @default(true)
+  configJson Json     @default("{}")
+  enabled    Boolean  @default(true)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
-  agent      Agent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
 
   @@unique([agentId, serverName])
   @@index([agentId])
 }
 
 model RemoteServer {
-  id       String  @id @default(cuid())
-  name     String
-  host     String
-  port     Int     @default(22)
-  username String
-  sshKey   String  @db.Text // encrypted
+  id        String   @id @default(cuid())
+  name      String
+  host      String
+  port      Int      @default(22)
+  username  String
+  sshKey    String   @db.Text // encrypted
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  agents   Agent[]
+  agents Agent[]
 }
 
 model Session {
-  id              String   @id @default(cuid())
+  id              String       @id @default(cuid())
   agentId         String
+  name            String       @default("Main")
   claudeSessionId String?
-  createdAt       DateTime @default(now())
+  state           SessionState @default(IDLE)
+  currentTask     String?      @db.Text
+  workspaceId     String?
+  createdAt       DateTime     @default(now())
   endedAt         DateTime?
+  lastActiveAt    DateTime     @default(now())
 
-  agent           Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  agent     Agent         @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  workspace Workspace?    @relation(fields: [workspaceId], references: [id])
+  messages  ChatMessage[]
 
   @@index([agentId])
+  @@index([agentId, state])
 }
 
 model AgentTeamSnapshot {
@@ -129,8 +213,187 @@ model AgentTeamSnapshot {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([agentId, teamName])
+  @@index([agentId])
+}
+
+// ─── Cron Jobs ──────────────────────────────────────────────────────────────
+
+model CronJob {
+  id              String         @id @default(cuid())
+  name            String
+  description     String?
+  agentId         String
+  enabled         Boolean        @default(true)
+  scheduleType    ScheduleType
+  cronExpression  String?
+  intervalMinutes Int?
+  timezone        String         @default("UTC")
+  actionType      CronActionType
+  actionPayload   Json
+  retryOnFailure  Boolean        @default(false)
+  maxRetries      Int            @default(3)
+  cooldownMinutes Int            @default(0)
+  lastRunAt       DateTime?
+  nextRunAt       DateTime?
+  runCount        Int            @default(0)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  agent Agent        @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  logs  CronJobLog[]
 
   @@index([agentId])
-  @@unique([agentId, teamName])
+  @@index([enabled, nextRunAt])
+}
+
+model CronJobLog {
+  id        String   @id @default(cuid())
+  cronJobId String
+  status    String // "success", "failed", "skipped"
+  output    String?  @db.Text
+  error     String?  @db.Text
+  duration  Int? // milliseconds
+  startedAt DateTime @default(now())
+
+  cronJob CronJob @relation(fields: [cronJobId], references: [id], onDelete: Cascade)
+
+  @@index([cronJobId, startedAt])
+}
+
+// ─── Git Webhooks ───────────────────────────────────────────────────────────
+
+model GitHubWebhook {
+  id              String            @id @default(cuid())
+  name            String
+  agentId         String
+  enabled         Boolean           @default(true)
+  repoUrl         String
+  webhookSecret   String
+  events          String[]
+  branchFilter    String?
+  actionType      WebhookActionType
+  messageTemplate String            @db.Text
+  triggerCount    Int               @default(0)
+  lastTriggeredAt DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  agent Agent        @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  logs  WebhookLog[]
+
+  @@index([agentId])
+}
+
+model WebhookLog {
+  id              String   @id @default(cuid())
+  webhookId       String
+  event           String
+  payload         Json
+  status          String // "success", "failed", "ignored"
+  renderedMessage String?  @db.Text
+  error           String?
+  createdAt       DateTime @default(now())
+
+  webhook GitHubWebhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  @@index([webhookId, createdAt])
+}
+
+// ─── Event Triggers ─────────────────────────────────────────────────────────
+
+model EventTrigger {
+  id              String            @id @default(cuid())
+  name            String
+  description     String?
+  enabled         Boolean           @default(true)
+  eventType       TriggerEventType
+  sourceAgentId   String?
+  condition       Json?
+  targetAgentId   String
+  actionType      TriggerActionType
+  actionPayload   Json
+  cooldownSeconds Int               @default(0)
+  delaySeconds    Int               @default(0)
+  triggerCount    Int               @default(0)
+  lastTriggeredAt DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  logs TriggerLog[]
+
+  @@index([eventType, enabled])
+}
+
+model TriggerLog {
+  id             String   @id @default(cuid())
+  triggerId      String
+  eventType      String
+  sourceAgent    String?
+  status         String // "fired", "skipped_cooldown", "skipped_condition", "failed"
+  renderedAction String?  @db.Text
+  createdAt      DateTime @default(now())
+
+  trigger EventTrigger @relation(fields: [triggerId], references: [id], onDelete: Cascade)
+
+  @@index([triggerId, createdAt])
+}
+
+// ─── Inter-Agent Messaging ──────────────────────────────────────────────────
+
+model AgentMessage {
+  id          String    @id @default(cuid())
+  fromAgentId String
+  toAgentId   String?
+  teamId      String?
+  content     String    @db.Text
+  metadata    Json      @default("{}")
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([toAgentId, createdAt])
+  @@index([teamId, createdAt])
+  @@index([fromAgentId, createdAt])
+}
+
+// ─── Teams ──────────────────────────────────────────────────────────────────
+
+model Team {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  color       String   @default("#3B82F6")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  agents Agent[]
+}
+
+// ─── MCP Library ────────────────────────────────────────────────────────────
+
+model McpLibraryEntry {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  displayName  String
+  description  String
+  category     String
+  icon         String?
+  npmPackage   String?
+  command      String
+  args         Json
+  configSchema Json
+  tools        Json // array of tool definitions
+  tags         String[]
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model McpDefault {
+  id             String   @id @default("global")
+  defaultServers Json // array of server names
+  defaultPreset  String?
+  updatedAt      DateTime @updatedAt
 }
