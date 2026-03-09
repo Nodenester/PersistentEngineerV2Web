@@ -15,6 +15,7 @@ import { Switch } from '@/components/ui/switch'
 import { Separator } from '@/components/ui/separator'
 import { ConnectionStatus } from '@/components/settings/connection-status'
 import { RemoteServerForm } from '@/components/settings/remote-server-form'
+import { GitAccounts } from '@/components/settings/git-accounts'
 import { useTheme } from '@/hooks/use-theme'
 
 interface RemoteServer {
@@ -135,6 +136,17 @@ export default function SettingsPage() {
       <section className="space-y-4">
         <h2 className="text-lg font-semibold text-zinc-100">Connections</h2>
         <ConnectionStatus />
+      </section>
+
+      <Separator className="bg-zinc-800" />
+
+      {/* Git Accounts */}
+      <section className="space-y-4">
+        <h2 className="text-lg font-semibold text-zinc-100">Git Accounts</h2>
+        <p className="text-sm text-zinc-400">
+          Connect GitHub accounts to clone private repos and manage code access per workspace.
+        </p>
+        <GitAccounts />
       </section>
 
       <Separator className="bg-zinc-800" />

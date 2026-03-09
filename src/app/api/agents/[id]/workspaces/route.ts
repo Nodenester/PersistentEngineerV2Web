@@ -7,7 +7,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params
-    const workspaces = await prisma.workspace.findMany({
+    const workspaces = await prisma.agentRepo.findMany({
       where: { agentId: id },
       orderBy: { createdAt: 'desc' },
     })
@@ -37,7 +37,7 @@ export async function POST(
       )
     }
 
-    const workspace = await prisma.workspace.create({
+    const workspace = await prisma.agentRepo.create({
       data: {
         agentId: id,
         name,

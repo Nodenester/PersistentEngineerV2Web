@@ -20,6 +20,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAgents } from "@/store/agents";
+import { useWorkspaceStore } from "@/store/workspace";
+import { ImageSelector } from "@/components/agents/image-selector";
 
 interface RemoteServer {
   id: string;
@@ -34,12 +36,14 @@ interface CreateAgentDialogProps {
 
 export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps) {
   const { addAgent } = useAgents();
+  const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const [name, setName] = useState("");
   const [mode, setMode] = useState<"CONTAINER" | "LOCAL" | "REMOTE">("CONTAINER");
   const [apiKey, setApiKey] = useState("");
   const [systemPrompt, setSystemPrompt] = useState("");
   const [remoteServerId, setRemoteServerId] = useState("");
   const [authMode, setAuthMode] = useState<"subscription" | "apikey">("subscription");
+  const [imageTag, setImageTag] = useState("pe-v2-agent:latest");
   const [remoteServers, setRemoteServers] = useState<RemoteServer[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +71,8 @@ export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps
         authMode: mode === "CONTAINER" ? authMode : undefined,
         apiKey: authMode === "apikey" ? apiKey || undefined : undefined,
         systemPrompt: systemPrompt || undefined,
+        workspaceId: activeWorkspaceId || undefined,
+        imageTag: mode === "CONTAINER" && imageTag !== "pe-v2-agent:latest" ? imageTag : undefined,
       };
       if (mode === "REMOTE" && remoteServerId) {
         body.remoteServerId = remoteServerId;
@@ -101,6 +107,7 @@ export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps
     setApiKey("");
     setSystemPrompt("");
     setRemoteServerId("");
+    setImageTag("pe-v2-agent:latest");
     setError(null);
   };
 
@@ -186,6 +193,13 @@ export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps
                   className="border-zinc-700 bg-zinc-950 text-zinc-50"
                 />
               )}
+            </div>
+          )}
+
+          {mode === "CONTAINER" && (
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-zinc-300">Docker Image</label>
+              <ImageSelector value={imageTag} onValueChange={setImageTag} />
             </div>
           )}
 

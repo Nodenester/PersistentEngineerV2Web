@@ -6,6 +6,7 @@ export async function GET() {
     const today = new Date()
     today.setHours(0, 0, 0, 0)
 
+    // Core agent counts (always work)
     const [
       totalAgents,
       activeAgents,
@@ -15,8 +16,6 @@ export async function GET() {
       startingAgents,
       tasksToday,
       messagesTotal,
-      cronJobsActive,
-      triggersActive,
     ] = await Promise.all([
       prisma.agent.count(),
       prisma.agent.count({ where: { state: 'WORKING' } }),
@@ -28,9 +27,17 @@ export async function GET() {
         where: { role: 'user', timestamp: { gte: today } },
       }),
       prisma.chatMessage.count(),
-      prisma.cronJob.count({ where: { enabled: true } }),
-      prisma.eventTrigger.count({ where: { enabled: true } }),
     ])
+
+    // Automation counts (may fail if tables are new/empty, fallback to 0)
+    let cronJobsActive = 0
+    let triggersActive = 0
+    try {
+      cronJobsActive = await prisma.cronJob.count({ where: { enabled: true } })
+    } catch { /* table may not exist yet */ }
+    try {
+      triggersActive = await prisma.eventTrigger.count({ where: { enabled: true } })
+    } catch { /* table may not exist yet */ }
 
     return NextResponse.json({
       totalAgents,

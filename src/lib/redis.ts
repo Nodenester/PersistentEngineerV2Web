@@ -50,8 +50,20 @@ export async function getAgentState(
   agentId: string
 ): Promise<Record<string, string>> {
   const redis = getRedisClient()
-  const state = await redis.hgetall(`agent:${agentId}:state`)
-  return state
+  // The daemon stores state as a JSON string via SET, not a hash via HSET
+  const raw = await redis.get(`agent:${agentId}:state`)
+  if (!raw) return {}
+  try {
+    const parsed = JSON.parse(raw)
+    // Flatten to Record<string, string> for compatibility
+    const result: Record<string, string> = {}
+    for (const [key, value] of Object.entries(parsed)) {
+      result[key] = typeof value === 'string' ? value : JSON.stringify(value)
+    }
+    return result
+  } catch {
+    return {}
+  }
 }
 
 export async function setSystemPrompt(

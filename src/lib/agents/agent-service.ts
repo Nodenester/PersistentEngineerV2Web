@@ -9,6 +9,7 @@ import {
   startContainer,
   stopContainer,
   removeContainer,
+  getContainer,
 } from '@/lib/docker'
 import type { Agent, AgentMode, Prisma } from '@prisma/client'
 
@@ -19,6 +20,8 @@ export interface CreateAgentInput {
   authMode?: 'subscription' | 'apikey'
   systemPrompt?: string
   serverId?: string
+  workspaceId?: string
+  imageTag?: string
 }
 
 export interface AgentWithState extends Agent {
@@ -32,7 +35,13 @@ const REDIS_URL_CONTAINER = process.env.REDIS_URL_CONTAINER || 'redis://pe-v2-re
 const DEFAULT_IMAGE = process.env.DEFAULT_AGENT_IMAGE || 'pe-v2-agent:latest'
 
 export async function createAgent(data: CreateAgentInput): Promise<Agent> {
-  const authMode = data.authMode || (data.apiKey ? 'apikey' : 'subscription')
+  // Normalize authMode: frontend sends lowercase, DB expects enum
+  const rawAuth = data.authMode || (data.apiKey ? 'apikey' : 'subscription')
+  const isSubscription = rawAuth === 'subscription'
+  const dbAuthMode = isSubscription ? 'SUBSCRIPTION' as const : 'API_KEY' as const
+  const dockerAuthMode = isSubscription ? 'subscription' as const : 'apikey' as const
+
+  const selectedImage = data.imageTag || DEFAULT_IMAGE
 
   const agent = await prisma.agent.create({
     data: {
@@ -41,30 +50,57 @@ export async function createAgent(data: CreateAgentInput): Promise<Agent> {
       apiKey: data.apiKey,
       systemPrompt: data.systemPrompt,
       serverId: data.serverId,
-      config: { authMode } as Prisma.InputJsonValue,
+      authMode: dbAuthMode,
       state: 'OFFLINE',
+      workspaceId: data.workspaceId || null,
+      imageTag: data.imageTag || null,
     },
   })
 
-  const canCreateContainer = data.mode === 'CONTAINER' && (authMode === 'subscription' || data.apiKey)
+  const canCreateContainer = data.mode === 'CONTAINER' && (dockerAuthMode === 'subscription' || data.apiKey)
   if (canCreateContainer) {
     try {
       const containerId = await createAgentContainer({
         name: `pe-agent-${agent.id}`,
-        image: DEFAULT_IMAGE,
+        image: selectedImage,
         apiKey: data.apiKey,
-        authMode,
+        authMode: dockerAuthMode,
         redisUrl: REDIS_URL_CONTAINER,
         agentId: agent.id,
+        agentName: data.name,
       })
 
       await startContainer(containerId)
+
+      // Inspect container to get dynamically assigned ports
+      let vncUrl: string | null = null
+      let vncPort: number | null = null
+      let healthPort: number | null = null
+      try {
+        const info = await getContainer(containerId)
+        const ports = info.NetworkSettings.Ports
+        const vncBinding = ports?.['6080/tcp']
+        if (vncBinding?.[0]?.HostPort) {
+          vncPort = parseInt(vncBinding[0].HostPort, 10)
+          const host = process.env.HOST_ADDRESS || 'localhost'
+          vncUrl = `http://${host}:${vncPort}/vnc.html`
+        }
+        const healthBinding = ports?.['8080/tcp']
+        if (healthBinding?.[0]?.HostPort) {
+          healthPort = parseInt(healthBinding[0].HostPort, 10)
+        }
+      } catch (err) {
+        console.error(`[AgentService] Failed to inspect container ports:`, err)
+      }
 
       await prisma.agent.update({
         where: { id: agent.id },
         data: {
           containerId,
           state: 'STARTING',
+          vncUrl,
+          vncPort,
+          healthPort,
         },
       })
     } catch (err) {
@@ -96,14 +132,35 @@ export async function listAgents(filters?: {
     orderBy: { createdAt: 'desc' },
     include: {
       mcpConfigs: true,
-      workspaces: true,
+      repos: true,
     },
   })
+
+  const stateMap: Record<string, Agent['state']> = {
+    idle: 'IDLE',
+    running: 'WORKING',
+    auth_error: 'ERROR',
+    cloning_repo: 'WORKING',
+  }
 
   const agentsWithState: AgentWithState[] = await Promise.all(
     agents.map(async (agent) => {
       try {
         const redisState = await getRedisAgentState(agent.id)
+
+        // Sync DB state from Redis if agent is stuck in STARTING
+        const daemonState = redisState?.state
+        if (daemonState && agent.state === 'STARTING') {
+          const mappedState = stateMap[daemonState]
+          if (mappedState) {
+            await prisma.agent.update({
+              where: { id: agent.id },
+              data: { state: mappedState },
+            })
+            return { ...agent, state: mappedState, redisState }
+          }
+        }
+
         return { ...agent, redisState }
       } catch {
         return { ...agent, redisState: {} }
@@ -119,7 +176,7 @@ export async function getAgent(id: string): Promise<AgentWithState | null> {
     where: { id },
     include: {
       mcpConfigs: true,
-      workspaces: true,
+      repos: true,
       sessions: { orderBy: { createdAt: 'desc' }, take: 5 },
       server: true,
     },
@@ -129,7 +186,57 @@ export async function getAgent(id: string): Promise<AgentWithState | null> {
 
   try {
     const redisState = await getRedisAgentState(id)
-    return { ...agent, redisState }
+    const updates: Partial<Agent> = {}
+    let needsDbUpdate = false
+
+    // Sync DB state from Redis if daemon has reported a different state
+    // This fixes agents stuck in STARTING when the daemon has already moved to IDLE
+    const daemonState = redisState?.state
+    if (daemonState && agent.state === 'STARTING') {
+      const stateMap: Record<string, Agent['state']> = {
+        idle: 'IDLE',
+        running: 'WORKING',
+        auth_error: 'ERROR',
+        cloning_repo: 'WORKING',
+      }
+      const mappedState = stateMap[daemonState]
+      if (mappedState) {
+        updates.state = mappedState
+        needsDbUpdate = true
+      }
+    }
+
+    // If VNC URL is missing but container exists, try to look it up
+    if (!agent.vncUrl && agent.containerId && agent.mode === 'CONTAINER') {
+      try {
+        const info = await getContainer(agent.containerId)
+        const ports = info.NetworkSettings.Ports
+        const vncBinding = ports?.['6080/tcp']
+        if (vncBinding?.[0]?.HostPort) {
+          const port = parseInt(vncBinding[0].HostPort, 10)
+          const host = process.env.HOST_ADDRESS || 'localhost'
+          updates.vncUrl = `http://${host}:${port}/vnc.html`
+          updates.vncPort = port
+          needsDbUpdate = true
+        }
+        const healthBinding = ports?.['8080/tcp']
+        if (healthBinding?.[0]?.HostPort) {
+          updates.healthPort = parseInt(healthBinding[0].HostPort, 10)
+          needsDbUpdate = true
+        }
+      } catch {
+        // Container may not be running
+      }
+    }
+
+    if (needsDbUpdate) {
+      await prisma.agent.update({
+        where: { id },
+        data: updates as Record<string, unknown>,
+      })
+    }
+
+    return { ...agent, ...updates, redisState }
   } catch {
     return { ...agent, redisState: {} }
   }

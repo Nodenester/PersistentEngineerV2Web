@@ -10,11 +10,11 @@ export async function POST(
 
     // Deactivate all workspaces for this agent, then activate the target
     await prisma.$transaction([
-      prisma.workspace.updateMany({
+      prisma.agentRepo.updateMany({
         where: { agentId: id },
         data: { isActive: false },
       }),
-      prisma.workspace.update({
+      prisma.agentRepo.update({
         where: { id: wid, agentId: id },
         data: { isActive: true },
       }),

@@ -86,6 +86,64 @@ enum TriggerActionType {
   RUN_CRON_JOB
 }
 
+// ─── Agent Workspaces (Top-Level Isolation) ─────────────────────────────────
+
+model AgentWorkspace {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  icon        String?  // emoji or lucide icon
+  color       String   @default("#3B82F6")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  agents      Agent[]
+  gitAccounts GitAccount[]
+  settings    Json     @default("{}")
+
+  @@index([name])
+}
+
+// ─── Git Accounts (OAuth) ───────────────────────────────────────────────────
+
+model GitAccount {
+  id             String    @id @default(cuid())
+  workspaceId    String?
+  provider       String    @default("github") // github, gitlab, bitbucket
+  providerUserId String
+  username       String
+  displayName    String?
+  avatarUrl      String?
+  accessToken    String    @db.Text  // encrypted
+  refreshToken   String?   @db.Text  // encrypted
+  scopes         String[]
+  expiresAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  workspace      AgentWorkspace? @relation(fields: [workspaceId], references: [id])
+
+  @@unique([provider, providerUserId])
+  @@index([workspaceId])
+}
+
+// ─── Agent Images ───────────────────────────────────────────────────────────
+
+model AgentImage {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  tag         String   // Docker image tag: "pe-v2-agent:latest"
+  dockerfile  String?  // path to Dockerfile if buildable
+  isBuiltIn   Boolean  @default(false)
+  isDefault   Boolean  @default(false)
+  features    String[] // ["nodejs", "dotnet", "rust", "vnc", "chrome"]
+  size        String?  // "~2.8GB"
+  createdAt   DateTime @default(now())
+
+  @@unique([tag])
+}
+
 // ─── Existing Models (modified) ─────────────────────────────────────────────
 
 model Agent {
@@ -103,11 +161,13 @@ model Agent {
   serverId     String?
   apiKey       String?
   teamId       String?
+  workspaceId  String?
+  imageTag     String?    // override default Docker image
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
   messages      ChatMessage[]
-  workspaces    Workspace[]
+  repos         AgentRepo[]
   mcpConfigs    McpConfig[]
   sessions      Session[]
   teamSnapshots AgentTeamSnapshot[]
@@ -115,10 +175,12 @@ model Agent {
   webhooks      GitHubWebhook[]
   server        RemoteServer?       @relation(fields: [serverId], references: [id])
   team          Team?               @relation(fields: [teamId], references: [id])
+  workspace     AgentWorkspace?     @relation(fields: [workspaceId], references: [id])
 
   @@index([state])
   @@index([mode])
   @@index([teamId])
+  @@index([workspaceId])
 }
 
 model ChatMessage {
@@ -138,7 +200,7 @@ model ChatMessage {
   @@index([sessionId])
 }
 
-model Workspace {
+model AgentRepo {
   id        String   @id @default(cuid())
   agentId   String
   name      String
@@ -152,6 +214,7 @@ model Workspace {
   agent    Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
   sessions Session[]
 
+  @@map("Workspace")
   @@index([agentId])
 }
 
@@ -196,7 +259,7 @@ model Session {
   lastActiveAt    DateTime     @default(now())
 
   agent     Agent         @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  workspace Workspace?    @relation(fields: [workspaceId], references: [id])
+  repo      AgentRepo?    @relation(fields: [workspaceId], references: [id])
   messages  ChatMessage[]
 
   @@index([agentId])

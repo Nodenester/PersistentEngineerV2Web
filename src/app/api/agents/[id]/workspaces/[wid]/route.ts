@@ -10,7 +10,7 @@ export async function PUT(
     const body = await request.json()
     const { name, repoUrl, branch, claudeMd, envVars } = body
 
-    const workspace = await prisma.workspace.update({
+    const workspace = await prisma.agentRepo.update({
       where: { id: wid, agentId: id },
       data: {
         ...(name !== undefined && { name }),
@@ -38,7 +38,7 @@ export async function DELETE(
   try {
     const { id, wid } = await params
 
-    await prisma.workspace.delete({
+    await prisma.agentRepo.delete({
       where: { id: wid, agentId: id },
     })
 

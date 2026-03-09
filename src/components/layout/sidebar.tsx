@@ -25,6 +25,8 @@ import {
   TooltipContent,
 } from "@/components/ui/tooltip";
 import { useAgents, type Agent } from "@/store/agents";
+import { useWorkspaceStore } from "@/store/workspace";
+import { WorkspaceSwitcher } from "@/components/layout/workspace-switcher";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
@@ -51,6 +53,12 @@ export function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const pathname = usePathname();
   const agents = useAgents((s) => s.agents);
+  const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
+
+  // Filter agents by active workspace
+  const filteredAgents = activeWorkspaceId
+    ? agents.filter((a) => a.workspaceId === activeWorkspaceId)
+    : agents;
 
   return (
     <aside
@@ -74,6 +82,13 @@ export function Sidebar() {
             </div>
           </div>
         )}
+      </div>
+
+      <Separator className="bg-zinc-800" />
+
+      {/* Workspace Switcher */}
+      <div className="px-2 py-1.5">
+        <WorkspaceSwitcher collapsed={collapsed} />
       </div>
 
       <Separator className="bg-zinc-800" />
@@ -124,7 +139,7 @@ export function Sidebar() {
 
       <ScrollArea className="flex-1 px-2">
         <div className="flex flex-col gap-0.5 py-1">
-          {agents.map((agent) => {
+          {filteredAgents.map((agent) => {
             const item = (
               <Link
                 key={agent.id}
@@ -162,7 +177,7 @@ export function Sidebar() {
             return item;
           })}
 
-          {agents.length === 0 && !collapsed && (
+          {filteredAgents.length === 0 && !collapsed && (
             <div className="px-3 py-4 text-center text-xs text-zinc-600">
               No agents yet
             </div>

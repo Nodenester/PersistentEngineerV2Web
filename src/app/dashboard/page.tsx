@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { Plus, Bot } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useAgents } from "@/store/agents";
+import { useAgents, type Agent } from "@/store/agents";
+import { useWorkspaceStore } from "@/store/workspace";
 import { useAgentEvents } from "@/hooks/use-agent-events";
 import { AgentCard } from "@/components/agents/agent-card";
 import { CreateAgentDialog } from "@/components/agents/create-agent-dialog";
@@ -13,7 +14,13 @@ import { ActivityTimeline } from "@/components/dashboard/activity-timeline";
 
 export default function DashboardPage() {
   const { agents, isLoading, error, fetchAgents } = useAgents();
+  const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const [dialogOpen, setDialogOpen] = useState(false);
+
+  // Filter agents by active workspace
+  const filteredAgents = activeWorkspaceId
+    ? agents.filter((a: Agent) => a.workspaceId === activeWorkspaceId)
+    : agents;
 
   // Subscribe to global agent events for real-time state updates
   useAgentEvents("");
@@ -69,7 +76,7 @@ export default function DashboardPage() {
                 </div>
               ))}
             </div>
-          ) : agents.length === 0 ? (
+          ) : filteredAgents.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-800 py-20">
               <Bot className="mb-4 size-12 text-zinc-700" />
               <h3 className="text-lg font-medium text-zinc-400">No agents yet</h3>
@@ -86,7 +93,7 @@ export default function DashboardPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {agents.map((agent) => (
+              {filteredAgents.map((agent) => (
                 <AgentCard key={agent.id} agent={agent} />
               ))}
             </div>

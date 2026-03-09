@@ -10,6 +10,8 @@ export interface Agent {
   createdAt: string;
   activeTeams?: number;
   teamsEnabled?: boolean;
+  workspaceId?: string;
+  imageTag?: string;
 }
 
 interface AgentsStore {

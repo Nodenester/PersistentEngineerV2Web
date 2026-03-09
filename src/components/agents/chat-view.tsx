@@ -186,7 +186,7 @@ export function ChatView({ agentId, agentState, sessionId }: ChatViewProps) {
       await fetch(`/api/agents/${agentId}/command`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "task", content }),
+        body: JSON.stringify({ type: "task", parameters: { task: content } }),
       });
     } catch {
       setMessages((prev) => [

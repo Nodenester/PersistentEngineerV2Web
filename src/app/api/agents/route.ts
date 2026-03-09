@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { name, mode, apiKey, authMode, systemPrompt, serverId } = body
+    const { name, mode, apiKey, authMode, systemPrompt, serverId, workspaceId, imageTag } = body
 
     if (!name || !mode) {
       return NextResponse.json(
@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const agent = await createAgent({ name, mode, apiKey, authMode, systemPrompt, serverId })
+    const agent = await createAgent({ name, mode, apiKey, authMode, systemPrompt, serverId, workspaceId, imageTag })
     return NextResponse.json(agent, { status: 201 })
   } catch (err) {
     console.error('[API] POST /agents error:', err)

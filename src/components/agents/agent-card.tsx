@@ -84,26 +84,26 @@ export function AgentCard({ agent, credentialWarning }: AgentCardProps) {
         credentialWarning && "border-yellow-500/40"
       )}
     >
-      {/* Selection checkbox — only visible on hover or when something is selected */}
-      <button
-        onClick={(e) => { e.preventDefault(); toggleSelect(agent.id); }}
-        className={cn(
-          "absolute top-3 left-3 z-10 flex size-5 items-center justify-center rounded border transition-all",
-          isSelected
-            ? "border-blue-500 bg-blue-600 opacity-100"
-            : hasSelection
-              ? "border-zinc-600 bg-zinc-800 opacity-100"
-              : "border-zinc-700 bg-zinc-800 opacity-0 group-hover:opacity-100"
-        )}
-      >
-        {isSelected && (
-          <svg className="size-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-          </svg>
-        )}
-      </button>
+      {/* Selection checkbox — only visible when multi-select is active */}
+      {hasSelection && (
+        <button
+          onClick={(e) => { e.preventDefault(); toggleSelect(agent.id); }}
+          className={cn(
+            "absolute top-3 left-3 z-10 flex size-5 items-center justify-center rounded border transition-all",
+            isSelected
+              ? "border-blue-500 bg-blue-600"
+              : "border-zinc-600 bg-zinc-800"
+          )}
+        >
+          {isSelected && (
+            <svg className="size-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+          )}
+        </button>
+      )}
 
-      <CardHeader className="pb-2 pl-10">
+      <CardHeader className={cn("pb-2", hasSelection && "pl-10")}>
         <div className="flex items-start justify-between">
           <div className="min-w-0">
             <CardTitle className="truncate text-sm text-zinc-50">

@@ -20,6 +20,7 @@ export interface AgentContainerConfig {
   apiKey?: string
   redisUrl: string
   agentId: string
+  agentName?: string
   runtime?: string
   networkMode?: string
   authMode?: 'subscription' | 'apikey'
@@ -102,6 +103,7 @@ export async function createAgentContainer(
 
   const env = [
     `AGENT_ID=${config.agentId}`,
+    `AGENT_NAME=${config.agentName || config.name}`,
     `REDIS_URL=${config.redisUrl}`,
   ]
   if (config.authMode === 'apikey' && config.apiKey) {

@@ -53,8 +53,11 @@ export function useAgentEvents(agentId: string): UseAgentEventsReturn {
           });
 
           // Track state_change events
-          if (data?.type === 'state_change' && data?.state) {
-            setAgentState(data.state);
+          // The daemon publishes: { type: 'state_change', data: { state: '...' } }
+          // So state can be at data.state (flat) or data.data.state (nested)
+          if (data?.type === 'state_change') {
+            const state = data?.state || data?.data?.state;
+            if (state) setAgentState(state);
           }
 
           // Track credential events
